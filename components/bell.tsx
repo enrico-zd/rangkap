@@ -71,7 +71,7 @@ export function Bell({
                 const isNew = n.unread || fresh.includes(n.id);
                 return (
                   <li key={n.id}>
-                    <Link href={`/hutang/${n.debtId}`} onClick={() => setOpen(false)} data-new={isNew}>
+                    <Link href={n.url} onClick={() => setOpen(false)} data-new={isNew}>
                       <span>
                         {isNew && <span className="sr-only">Baru: </span>}
                         {n.text}

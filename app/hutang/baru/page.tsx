@@ -3,10 +3,12 @@ import { DebtForm } from "@/components/forms";
 import { Shell } from "@/components/shell";
 import { Icon } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { knownPeople } from "@/lib/debts";
+import { listPeople } from "@/lib/ledger";
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ dengan?: string | string[] }> }) {
   const user = await requireUser();
+  const people = listPeople(user.id).map((p) => p.username);
+  const { dengan } = await searchParams;
   return (
     <Shell user={user}>
       <div className="narrow">
@@ -18,7 +20,7 @@ export default async function Page() {
         </p>
         <h1>Catat hutang</h1>
         <section className="panel">
-          <DebtForm people={knownPeople(user.id)} />
+          <DebtForm people={people} other={people.find((p) => p === dengan)} />
         </section>
       </div>
     </Shell>

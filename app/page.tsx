@@ -2,57 +2,77 @@ import Link from "next/link";
 import { Shell } from "@/components/shell";
 import { Avatar, Icon } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { isSettled, listDebts, remaining, type Debt } from "@/lib/debts";
-import { rupiah, tanggal, today } from "@/lib/format";
+import { db } from "@/lib/db";
+import { rupiah } from "@/lib/format";
+import { listPeople, type Person } from "@/lib/ledger";
 
-/** Hal yang menunggu jawaban user ini, atau null. */
-function todo(d: Debt, me: number) {
-  if (d.status === "pending" && d.created_by !== me)
-    return d.debtor_id === me
-      ? `${d.creditor} mencatat kamu berutang ${rupiah(d.amount)}`
-      : `${d.debtor} mencatat dia berutang ${rupiah(d.amount)} ke kamu`;
-  if (d.status === "active" && d.waiting > 0 && d.creditor_id === me)
-    return `${d.debtor} mengirim bukti pembayaran ${rupiah(d.waiting)}`;
+type Todo = { id: string; username: string; label: string; note: string };
+
+/** Catatan dan bukti pembayaran yang menunggu jawaban user ini. */
+function listTodos(me: number): Todo[] {
+  const debts = db()
+    .prepare(
+      `SELECT d.id, d.amount, d.note, d.debtor_id, u.username FROM debts d
+       JOIN users u ON u.id = d.created_by
+       WHERE d.status = 'pending' AND d.created_by <> :me AND (d.debtor_id = :me OR d.creditor_id = :me)
+       ORDER BY d.created_at`,
+    )
+    .all({ me })
+    .map((d) => ({
+      id: String(d.id),
+      username: String(d.username),
+      label:
+        d.debtor_id === me
+          ? `${d.username} mencatat kamu berutang ${rupiah(Number(d.amount))}`
+          : `${d.username} mencatat dia berutang ${rupiah(Number(d.amount))} ke kamu`,
+      note: String(d.note),
+    }));
+  const payments = db()
+    .prepare(
+      `SELECT p.id, p.amount, p.note, u.username FROM payments p JOIN users u ON u.id = p.payer_id
+       WHERE p.status = 'pending' AND p.payee_id = ? ORDER BY p.created_at`,
+    )
+    .all(me)
+    .map((p) => ({
+      id: String(p.id),
+      username: String(p.username),
+      label: `${p.username} mengirim bukti pembayaran ${rupiah(Number(p.amount))}`,
+      note: String(p.note ?? "Periksa uangnya, lalu konfirmasi"),
+    }));
+  return [...payments, ...debts];
+}
+
+const isOpen = (p: Person) => p.balance !== 0 || p.pendingDebts > 0 || p.waitingIn > 0 || p.waitingOut > 0;
+
+function stateOf(p: Person) {
+  if (p.waitingIn > 0) return "Mengirim bukti pembayaran";
+  if (p.waitingOut > 0) return "Buktimu menunggu konfirmasi";
+  if (p.pendingDebts > 0) return `${p.pendingDebts} catatan menunggu persetujuan`;
   return null;
 }
 
-const isOpen = (d: Debt) => d.status === "pending" || (d.status === "active" && !isSettled(d));
-const isLate = (d: Debt) => d.status === "active" && !isSettled(d) && !!d.due_date && d.due_date < today();
-
-function stateOf(d: Debt) {
-  if (d.status === "pending") return "Menunggu persetujuan";
-  if (d.waiting > 0) return "Bukti menunggu konfirmasi";
-  if (d.due_date) return `${isLate(d) ? "Lewat tempo" : "Jatuh tempo"} ${tanggal(d.due_date)}`;
-  return "Belum dibayar";
-}
-
-function Rows({ debts, me }: { debts: Debt[]; me: number }) {
+function Rows({ people }: { people: Person[] }) {
   return (
     <ul className="rows">
-      {debts.map((d) => {
-        const iOwe = d.debtor_id === me;
-        const other = iOwe ? d.creditor : d.debtor;
-        const open = isOpen(d);
+      {people.map((p) => {
+        const tone = p.balance < 0 ? "out" : p.balance > 0 ? "in" : "none";
+        const state = stateOf(p);
         return (
-          <li key={d.id}>
-            <Link href={`/hutang/${d.id}`}>
-              <Avatar name={other} tone={open ? (iOwe ? "out" : "in") : "none"} />
+          <li key={p.id}>
+            <Link href={`/orang/${p.username}`}>
+              <Avatar name={p.username} tone={tone} />
               <span className="row-main">
-                <span className="sr-only">{iOwe ? "Kamu berutang ke " : "Berutang ke kamu: "}</span>
-                <strong>{other}</strong>
-                <span className="row-note">{open ? d.note : `${d.note}, ${rupiah(d.amount)}`}
-                  {d.forgiven_amount > 0 && ` (${rupiah(d.forgiven_amount)} dihapuskan)`}</span>
-                {open && <span className={isLate(d) ? "row-state late" : "row-state"}>{stateOf(d)}</span>}
+                <strong>{p.username}</strong>
+                {p.balance !== 0 && <span className="row-note">{p.balance < 0 ? "Kamu berutang" : "Berutang ke kamu"}</span>}
+                {state && <span className="row-state">{state}</span>}
               </span>
-              {open ? (
-                <span className={d.status === "pending" ? "row-sum row-sum-pending" : "row-sum"}>
-                  {iOwe && "−"}
-                  {rupiah(remaining(d))}
+              {isOpen(p) ? (
+                <span className={p.balance === 0 ? "row-sum row-sum-pending" : "row-sum"}>
+                  {p.balance < 0 && "−"}
+                  {rupiah(Math.abs(p.balance))}
                 </span>
               ) : (
-                <span className={isSettled(d) ? "cap" : "cap cap-void"}>
-                  {isSettled(d) ? "Lunas" : d.status === "rejected" ? "Ditolak" : "Batal"}
-                </span>
+                !!p.hasHistory && <span className="cap">Lunas</span>
               )}
             </Link>
           </li>
@@ -62,25 +82,22 @@ function Rows({ debts, me }: { debts: Debt[]; me: number }) {
   );
 }
 
-/** Jumlah sisa dan nama orangnya. Hanya hutang yang sudah disetujui yang dihitung. */
-function summarize(debts: Debt[], who: (d: Debt) => string) {
-  const active = debts.filter((d) => d.status === "active" && !isSettled(d));
-  const names = [...new Set(active.map(who))];
-  const shown = names.length > 2 ? `${names[0]} dan ${names.length - 1} orang lain` : names.join(" dan ");
-  return { total: active.reduce((n, d) => n + remaining(d), 0), names: shown };
+function summarize(people: Person[]) {
+  const names = people.map((p) => p.username);
+  return {
+    total: people.reduce((n, p) => n + Math.abs(p.balance), 0),
+    names: names.length > 2 ? `${names[0]} dan ${names.length - 1} orang lain` : names.join(" dan "),
+  };
 }
 
 export default async function Page() {
   const user = await requireUser();
-  const debts = listDebts(user.id);
-  const open = debts.filter(isOpen);
-  const closed = debts.filter((d) => !isOpen(d));
-  const owed = summarize(debts.filter((d) => d.creditor_id === user.id), (d) => d.debtor);
-  const owing = summarize(debts.filter((d) => d.debtor_id === user.id), (d) => d.creditor);
-  const todos = debts.flatMap((d) => {
-    const label = todo(d, user.id);
-    return label ? [{ d, label }] : [];
-  });
+  const people = listPeople(user.id);
+  const open = people.filter(isOpen);
+  const closed = people.filter((p) => !isOpen(p));
+  const owed = summarize(people.filter((p) => p.balance > 0));
+  const owing = summarize(people.filter((p) => p.balance < 0));
+  const todos = listTodos(user.id);
 
   return (
     <Shell user={user}>
@@ -103,12 +120,12 @@ export default async function Page() {
             <section className="todo">
               <h2>Perlu jawabanmu</h2>
               <ul>
-                {todos.map(({ d, label }) => (
-                  <li key={d.id}>
-                    <Link href={`/hutang/${d.id}`}>
+                {todos.map((t) => (
+                  <li key={t.id}>
+                    <Link href={`/orang/${t.username}`}>
                       <span>
-                        <strong>{label}</strong>
-                        <small>{d.note}</small>
+                        <strong>{t.label}</strong>
+                        <small>{t.note}</small>
                       </span>
                       <b>Periksa</b>
                     </Link>
@@ -130,7 +147,7 @@ export default async function Page() {
           <section className="card">
             <h2>Belum lunas</h2>
             {open.length ? (
-              <Rows debts={open} me={user.id} />
+              <Rows people={open} />
             ) : (
               <p className="empty">Tidak ada hutang yang berjalan. Catat yang baru kalau ada yang pinjam atau kamu meminjam.</p>
             )}
@@ -138,7 +155,7 @@ export default async function Page() {
           {closed.length > 0 && (
             <details className="card">
               <summary>Riwayat ({closed.length})</summary>
-              <Rows debts={closed} me={user.id} />
+              <Rows people={closed} />
             </details>
           )}
         </div>

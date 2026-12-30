@@ -1,6 +1,7 @@
 import "server-only";
 import path from "node:path";
 import { DATA_DIR, db } from "./db";
+import { getPerson } from "./ledger";
 
 export const QRIS_DIR = path.join(DATA_DIR, "qris");
 export const MAX_METHODS = 6;
@@ -28,15 +29,7 @@ export function getMethod(id: string): Method | null {
   return (db().prepare("SELECT * FROM payment_methods WHERE id = ?").get(id) as unknown as Method) ?? null;
 }
 
-/** Pemilik, atau orang yang masih punya hutang berjalan ke pemiliknya. */
+/** Pemilik, atau orang yang saldonya masih berutang ke pemiliknya. */
 export function canSeeMethods(viewerId: number, ownerId: number) {
-  if (viewerId === ownerId) return true;
-  return !!db()
-    .prepare(
-      `SELECT 1 FROM debts d
-       WHERE d.debtor_id = ? AND d.creditor_id = ? AND d.status = 'active'
-         AND d.amount - d.forgiven_amount >
-           (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE debt_id = d.id AND status = 'confirmed')`,
-    )
-    .get(viewerId, ownerId);
+  return viewerId === ownerId || (getPerson(viewerId, ownerId)?.balance ?? 0) < 0;
 }

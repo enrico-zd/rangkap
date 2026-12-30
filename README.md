@@ -26,15 +26,16 @@ npm start
 
 1. User mencatat hutang, baik sebagai yang berutang maupun yang meminjamkan.
 2. Pihak lain menyetujui atau menolak dengan alasan. Selama belum dijawab, pembuat bisa membatalkan.
-3. Yang berutang mengirim pembayaran beserta screenshot. Boleh dicicil.
-4. Yang meminjamkan mengonfirmasi atau menolak. Sisa hutang hanya berkurang setelah dikonfirmasi.
-5. Kalau sisa sudah Rp0, hutang berstatus lunas.
+3. Semua hutang yang disetujui antara dua orang digabung menjadi satu saldo. Hutang dua arah saling memotong: A berutang Rp10.000 dan B berutang Rp5.000 menjadi A berutang Rp5.000.
+4. Yang berutang membayar saldonya sekaligus atau dicicil, dengan screenshot.
+5. Penerima mengonfirmasi atau menolak. Saldo hanya berubah setelah dikonfirmasi.
+6. Kalau saldonya Rp0, kedua orang itu lunas.
 
-Yang meminjamkan juga bisa menghapuskan seluruh sisa. Jumlahnya dicatat sebagai dihapuskan, bukan dibayar.
+Yang meminjamkan juga bisa menghapuskan seluruh saldo. Jumlahnya dicatat sebagai dihapuskan, bukan dibayar.
 
 ## Tujuan transfer
 
-Di halaman Akun, user bisa menyimpan nomor rekening, e-wallet, atau gambar QRIS. Data ini hanya tampil ke orang yang masih punya hutang berjalan ke dia. Uang tidak pernah lewat Rangkap.
+Di halaman Akun, user bisa menyimpan nomor rekening, e-wallet, atau gambar QRIS. Data ini hanya tampil ke orang yang saldonya masih berutang ke dia. Uang tidak pernah lewat Rangkap.
 
 ## Notifikasi
 
@@ -50,6 +51,8 @@ Lonceng di kanan atas berisi kabar soal persetujuan, pembayaran, dan penghapusan
 ## Data
 
 Database, gambar bukti, dan gambar QRIS ada di folder `data/`, dibuat otomatis. Lokasinya bisa diganti dengan environment variable `DATA_DIR`. Untuk backup, matikan aplikasi lalu salin seluruh folder itu.
+
+Saat pertama dijalankan di atas data versi lama, database diubah otomatis dan salinan aslinya disimpan di `data/rangkap-sebelum-saldo.db`.
 
 Aplikasi ini perlu server dengan disk permanen, misalnya VPS atau Windows Server. Vercel dan hosting serverless lain tidak cocok karena isi disk-nya hilang.
 
@@ -72,7 +75,7 @@ Perintah ini menampilkan password sementara dan mengeluarkan user dari semua per
 - `lib/actions.ts`: semua aksi beserta aturan siapa boleh melakukan apa
 - `lib/methods.ts`: tujuan transfer dan siapa yang boleh melihatnya
 - `lib/notify.ts`: lonceng dan push
-- `lib/debts.ts`: query hutang dan pembayaran
+- `lib/ledger.ts`: perhitungan saldo per orang
 - `components/forms.tsx`: semua form
 - `components/bell.tsx`: lonceng dan tombol push
 - `components/ui.tsx`: avatar dan ikon
