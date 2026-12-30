@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { Shell } from "@/components/shell";
-import { Avatar, Icon } from "@/components/ui";
+import { Avatar, Icon, ToneTile, type Tone } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { rupiah } from "@/lib/format";
-import { listPeople, type Person } from "@/lib/ledger";
+import { awalBulan, rupiah, tanggal } from "@/lib/format";
+import { listActivity, listPeople, paidSince, type Activity, type Person } from "@/lib/ledger";
 
 type Todo = { id: string; username: string; label: string; note: string };
 
@@ -63,12 +63,14 @@ function Rows({ people }: { people: Person[] }) {
               <Avatar name={p.username} tone={tone} />
               <span className="row-main">
                 <strong>{p.username}</strong>
-                {p.balance !== 0 && <span className="row-note">{p.balance < 0 ? "Kamu berutang" : "Berutang ke kamu"}</span>}
+                {p.balance !== 0 && (
+                  <span className="row-note">{p.balance < 0 ? "Kamu berutang" : "Berutang ke kamu"}</span>
+                )}
                 {state && <span className="row-state">{state}</span>}
               </span>
               {isOpen(p) ? (
-                <span className={p.balance === 0 ? "row-sum row-sum-pending" : "row-sum"}>
-                  {p.balance < 0 && "−"}
+                <span className={`money tone-${p.balance < 0 ? "mine" : p.balance > 0 ? "theirs" : "void"}`}>
+                  {p.balance < 0 ? "−" : p.balance > 0 ? "+" : ""}
                   {rupiah(Math.abs(p.balance))}
                 </span>
               ) : (
@@ -80,6 +82,51 @@ function Rows({ people }: { people: Person[] }) {
       })}
     </ul>
   );
+}
+
+function describe(a: Activity): { tone: Tone; title: string } {
+  if (a.kind === "debt")
+    return a.mine
+      ? { tone: "mine", title: `Kamu berutang ke ${a.other}` }
+      : { tone: "theirs", title: `${a.other} berutang ke kamu` };
+  if (a.kind === "payment")
+    return { tone: "paid", title: a.mine ? `Kamu membayar ${a.other}` : `${a.other} membayar kamu` };
+  return {
+    tone: "forgiven",
+    title: a.mine ? `Kamu menghapuskan hutang ${a.other}` : `${a.other} menghapuskan hutangmu`,
+  };
+}
+
+function Activities({ items }: { items: Activity[] }) {
+  return (
+    <ul className="rows">
+      {items.map((a) => {
+        const { tone, title } = describe(a);
+        return (
+          <li key={a.kind + a.id}>
+            <Link href={`/orang/${a.other}`}>
+              <ToneTile tone={tone} />
+              <span className="row-main">
+                <strong>{title}</strong>
+                <span className="row-note">
+                  {a.note && `${a.note}, `}
+                  <span className="date">{tanggal(a.at)}</span>
+                </span>
+              </span>
+              <span className={`money tone-${tone}`}>{rupiah(a.amount)}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function headline(owing: number, owed: number) {
+  if (owing && owed) return `Kamu perlu membayar ${rupiah(owing)}, dan akan menerima ${rupiah(owed)}.`;
+  if (owing) return `Kamu perlu membayar ${rupiah(owing)}.`;
+  if (owed) return `Kamu akan menerima ${rupiah(owed)}.`;
+  return "Semua lunas. Tidak ada hutang yang berjalan.";
 }
 
 function summarize(people: Person[]) {
@@ -98,21 +145,28 @@ export default async function Page() {
   const owed = summarize(people.filter((p) => p.balance > 0));
   const owing = summarize(people.filter((p) => p.balance < 0));
   const todos = listTodos(user.id);
+  const activity = listActivity(user.id, 6);
+  const month = paidSince(user.id, awalBulan());
+  const both = owed.total + owing.total;
 
   return (
     <Shell user={user}>
-      <h1 className="sr-only">Catatan hutang</h1>
+      <header className="hello">
+        <h1>Halo, {user.username}</h1>
+        <p>{people.length ? headline(owing.total, owed.total) : "Belum ada catatan. Mulai dari hutang pertamamu."}</p>
+      </header>
       <div className="home">
         <div className="home-side">
           <div className="totals">
             <section className="total-out">
               <h2>Kamu berutang</h2>
               <p>{rupiah(owing.total)}</p>
+              <small>{owing.names ? `ke ${owing.names}` : "Belum ada"}</small>
             </section>
             <section className="total-in">
               <h2>Orang berutang ke kamu</h2>
               <p>{rupiah(owed.total)}</p>
-              <small>{owed.names || "Belum ada"}</small>
+              <small>{owed.names ? `dari ${owed.names}` : "Belum ada"}</small>
             </section>
           </div>
 
@@ -135,6 +189,23 @@ export default async function Page() {
             </section>
           )}
 
+          {both > 0 && (
+            <section className="compare">
+              <h2>Perbandingan</h2>
+              <div className="split" aria-hidden="true">
+                {owed.total > 0 && <span className="tone-theirs" style={{ flexGrow: owed.total }} />}
+                {owing.total > 0 && <span className="tone-mine" style={{ flexGrow: owing.total }} />}
+              </div>
+              <p>
+                {owed.total === owing.total
+                  ? "Yang kamu terima dan bayar sama besar."
+                  : owed.total > owing.total
+                    ? `Kalau semua beres, kamu menerima ${rupiah(owed.total - owing.total)} lebih banyak.`
+                    : `Kalau semua beres, kamu membayar ${rupiah(owing.total - owed.total)} lebih banyak.`}
+              </p>
+            </section>
+          )}
+
           <div className="new-debt">
             <Link href="/hutang/baru" className="btn">
               <Icon name="plus" />
@@ -144,14 +215,59 @@ export default async function Page() {
         </div>
 
         <div className="home-main">
+          {people.length === 0 && (
+            <section className="card">
+              <h2>Cara kerjanya</h2>
+              <ol className="steps">
+                <li>
+                  <strong>Catat</strong>
+                  Tulis siapa yang berutang, jumlahnya, dan untuk apa. Temanmu harus sudah punya akun.
+                </li>
+                <li>
+                  <strong>Disetujui</strong>
+                  Temanmu memeriksa. Setelah setuju, hutangnya masuk ke saldo kalian.
+                </li>
+                <li>
+                  <strong>Lunas</strong>
+                  Bayar sekaligus atau dicicil, kirim screenshot, lalu tunggu konfirmasi.
+                </li>
+              </ol>
+            </section>
+          )}
           <section className="card">
             <h2>Belum lunas</h2>
             {open.length ? (
               <Rows people={open} />
             ) : (
-              <p className="empty">Tidak ada hutang yang berjalan. Catat yang baru kalau ada yang pinjam atau kamu meminjam.</p>
+              <p className="empty">
+                Tidak ada hutang yang berjalan. Catat yang baru kalau ada yang pinjam atau kamu meminjam.
+              </p>
             )}
           </section>
+          {people.length > 0 && (
+            <div className="month">
+              <section className="month-out">
+                <h2>
+                  Kamu bayar bulan ini
+                  <Icon name="up" />
+                </h2>
+                <p>{rupiah(month.sent)}</p>
+              </section>
+              <section className="month-in">
+                <h2>
+                  Kamu terima bulan ini
+                  <Icon name="down" />
+                </h2>
+                <p>{rupiah(month.received)}</p>
+              </section>
+            </div>
+          )}
+          {activity.length > 0 && (
+            <section className="card">
+              <h2>Aktivitas terbaru</h2>
+              <Activities items={activity} />
+            </section>
+          )}
           {closed.length > 0 && (
             <details className="card">
               <summary>Riwayat ({closed.length})</summary>

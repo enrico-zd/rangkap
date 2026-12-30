@@ -8,6 +8,8 @@
   --yellow: #ffe14a;
   --pink: #ff9ecb;
   --green: #7dffa1;
+  --lilac: #cbb8ff;
+  --orange: #ffb35c;
   --red: #c40018;
   --soft: #3d3d3d;
   --mute: #ececec;
@@ -21,7 +23,7 @@
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--bg) radial-gradient(rgb(0 0 0 / 0.16) 1.5px, transparent 1.6px) 0 0 / 22px 22px;
   color: var(--ink);
   font: 400 1rem/1.5 "Lexend Variable", system-ui, sans-serif;
   -webkit-text-size-adjust: 100%;
@@ -41,10 +43,11 @@ small { font-size: 0.8125rem; color: var(--soft); }
 /* ---------- Kerangka ---------- */
 .top {
   display: flex; justify-content: space-between; align-items: center; gap: 1rem;
-  max-width: 60rem; margin: 0 auto; padding: 1.125rem 1.125rem 0.625rem;
+  max-width: 68rem; margin: 0 auto; padding: 1.125rem 1.125rem 0.625rem;
 }
 .brand { font-family: "Lexend Mega", "Lexend Variable", sans-serif; font-size: 1.375rem; font-weight: 800; letter-spacing: -0.1em; text-transform: uppercase; text-decoration: none; }
-.page { max-width: 60rem; margin: 0 auto; padding: 0.75rem 1.125rem 4rem; }
+.top .brand { padding: 0.25rem 0.75rem 0.25rem 0.5rem; border: var(--line); background: var(--yellow); box-shadow: var(--shadow-sm); transform: rotate(-2deg); }
+.page { max-width: 68rem; margin: 0 auto; padding: 0.75rem 1.125rem 4rem; }
 .narrow { max-width: 34rem; margin-inline: auto; display: grid; gap: 1.375rem; }
 .narrow > * { min-width: 0; }
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; }
@@ -87,7 +90,23 @@ small { font-size: 0.8125rem; color: var(--soft); }
 .push p { flex: 1 1 9rem; }
 .push .btn { min-height: 2.75rem; }
 
+/* ---------- Warna tagihan ----------
+   Artinya sama di semua halaman, dan selalu disertai label atau tanda +/−. */
+.tone-mine { background: var(--pink); }
+.tone-theirs { background: var(--yellow); }
+.tone-paid { background: var(--green); }
+.tone-forgiven { background: var(--lilac); }
+.tone-void { background: var(--mute); }
+.tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 2.75rem; height: 2.75rem; border: var(--line); }
+.tag { display: inline-block; margin-right: 0.25rem; padding: 0 0.375rem; border: 2px solid var(--ink); color: var(--ink); font-size: 0.75rem; font-weight: 600; line-height: 1.5; }
+.date { display: inline-block; white-space: nowrap; }
+.money { flex: none; padding: 0.125rem 0.5rem; border: 2px solid var(--ink); font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+s.money { color: var(--soft); font-weight: 400; }
+
 /* ---------- Beranda ---------- */
+.hello { margin-bottom: 1.375rem; }
+.hello h1 { font-size: clamp(1.75rem, 7vw, 2.5rem); letter-spacing: -0.04em; }
+.hello p { text-wrap: balance; font-size: 1.0625rem; }
 .home { display: grid; gap: 1.375rem; padding-bottom: 5.5rem; }
 .home-side, .home-main { display: grid; gap: 1.375rem; align-content: start; min-width: 0; }
 .totals { display: grid; gap: 1.125rem; }
@@ -95,13 +114,12 @@ small { font-size: 0.8125rem; color: var(--soft); }
 .totals h2 { font-size: 0.9375rem; font-weight: 600; }
 .totals p { font-weight: 700; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .total-out {
-  order: 2; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 1rem;
-  padding: 0.75rem 1rem; background: var(--pink);
+  order: 2; padding: 1rem; background: var(--pink);
 }
-.total-out p { font-size: 1.375rem; }
+.total-out p { font-size: 1.75rem; line-height: 1.2; }
+.totals small { display: block; margin-top: 0.125rem; color: var(--ink); font-size: 0.875rem; overflow-wrap: anywhere; }
 .total-in { padding: 1rem; background: var(--yellow); }
 .total-in p { font-size: clamp(1.875rem, 10.2vw, 2.625rem); line-height: 1.15; }
-.total-in small { display: block; margin-top: 0.25rem; color: var(--ink); font-size: 0.875rem; overflow-wrap: anywhere; }
 
 .todo { background: var(--paper); border: var(--line); box-shadow: var(--shadow); }
 .todo h2, .card > h2 { padding: 0.5rem 1rem; background: var(--ink); color: #fff; font-size: 1rem; }
@@ -130,6 +148,28 @@ summary::-webkit-details-marker { display: none; }
 summary::after { content: "+"; font-size: 1.5rem; line-height: 1; }
 details[open] > summary::after { content: "−"; }
 details.card[open] > summary { border-bottom: var(--line); }
+
+ol { margin: 0; padding: 0; list-style: none; counter-reset: langkah; }
+.steps li { position: relative; padding: 0.875rem 1rem 0.875rem 4.25rem; counter-increment: langkah; }
+.steps li + li { border-top: var(--line); }
+.steps li::before { content: counter(langkah); position: absolute; left: 1rem; top: 0.875rem; width: 2.5rem; height: 2.5rem; border: var(--line); background: var(--yellow); font-weight: 700; line-height: 2.1rem; text-align: center; }
+.steps li:nth-child(2)::before { background: var(--pink); }
+.steps li:nth-child(3)::before { background: var(--green); }
+.steps strong { display: block; }
+
+.compare { padding: 0.875rem 1rem 1rem; border: var(--line); background: var(--paper); box-shadow: var(--shadow); }
+.compare h2 { font-size: 0.9375rem; font-weight: 600; }
+.compare p { font-size: 0.875rem; }
+.split { display: flex; height: 1.75rem; margin: 0.5rem 0; border: var(--line); }
+.split span { min-width: 6px; flex-basis: 0; }
+.split span + span { border-left: var(--line); }
+
+.month { display: grid; grid-template-columns: 1fr 1fr; gap: 1.125rem; }
+.month section { min-width: 0; padding: 0.75rem 0.875rem; border: var(--line); box-shadow: var(--shadow); }
+.month-out { background: var(--orange); }
+.month-in { background: var(--green); }
+.month h2 { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.875rem; font-weight: 600; }
+.month p { font-size: clamp(1.125rem, 5vw, 1.5rem); font-weight: 700; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 /* Tombol utama menempel di bawah layar HP. */
 .new-debt { position: fixed; z-index: 2; inset: auto 0 0; padding: 0.75rem 1.375rem calc(1.125rem + env(safe-area-inset-bottom)) 1.125rem; background: var(--bg); border-top: var(--line); }
@@ -167,7 +207,31 @@ details.card[open] > summary { border-bottom: var(--line); }
 .tally div + div { border-top: 2px solid var(--ink); }
 .tally dt { min-width: 0; overflow-wrap: anywhere; }
 .tally dd { white-space: nowrap; }
-.tally .left { font-weight: 700; background: var(--ink); color: #fff; }
+/* Baris yang sewarna dengan kartunya dibuat putih supaya tidak menyatu. */
+.nota-out .tally .tone-mine, .nota-in .tally .tone-theirs { background: var(--paper); }
+.tally .total { font-size: 1.125rem; font-weight: 700; background: var(--ink); color: #fff; }
+.tally dd { font-weight: 700; }
+.progress { margin-top: 0.875rem; font-weight: 600; font-size: 0.9375rem; }
+.bar { height: 1.375rem; margin-bottom: 0.25rem; border: var(--line); background: var(--paper); }
+.bar span { display: block; height: 100%; background: var(--green); box-shadow: 3px 0 0 var(--ink); }
+.bar span[style*="width:0%"], .bar span[style*="width: 0%"] { box-shadow: none; }
+.waiting { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.875rem; padding: 0.375rem 0.625rem; border: 2px dashed var(--ink); background: var(--paper); font-weight: 600; font-size: 0.9375rem; }
+
+/* ---------- Halaman orang ---------- */
+.person { display: grid; gap: 1.375rem; max-width: 34rem; margin-inline: auto; }
+.person > *, .person-act > *, .person-more > * { min-width: 0; }
+.person-act, .person-more { display: grid; gap: 1.375rem; align-content: start; }
+.person-act:empty { display: none; }
+@media (min-width: 60rem) {
+  .person { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 1.75rem; }
+  .person .back { grid-column: 1 / -1; }
+  .person-nota { grid-column: 1; grid-row: 2; align-self: start; }
+  .person-act { grid-column: 2; grid-row: 2 / span 2; }
+  .person-more { grid-column: 1; grid-row: 3; }
+  .person:has(.person-act:empty) { max-width: 40rem; grid-template-columns: minmax(0, 1fr); }
+}
+.sumline { display: flex; justify-content: space-between; align-items: center; margin: 0.25rem -1.125rem -1.125rem; padding: 0.75rem 1.125rem; background: var(--ink); color: #fff; font-weight: 600; }
+.sumline strong { font-size: 1.375rem; letter-spacing: -0.04em; }
 
 /* ---------- Rincian saldo ---------- */
 .ask { display: grid; overflow-wrap: anywhere; }

@@ -154,3 +154,44 @@ export function getHistory(me: number, other: number) {
     past: entries.slice(0, start).reverse(),
   };
 }
+
+export type Activity = {
+  id: string;
+  kind: "debt" | "payment" | "forgiveness";
+  /** Saya yang berutang, membayar, atau menghapuskan. */
+  mine: number;
+  other: string;
+  amount: number;
+  note: string | null;
+  at: string;
+};
+
+/** Kejadian terakhir dengan semua orang, yang sudah sah saja. */
+export function listActivity(me: number, limit: number): Activity[] {
+  return db()
+    .prepare(
+      `SELECT a.*, u.username AS other FROM (
+         SELECT id, 'debt' AS kind, debtor_id = :me AS mine, IIF(debtor_id = :me, creditor_id, debtor_id) AS other_id,
+                amount, note, COALESCE(responded_at, created_at) AS at
+           FROM debts WHERE status = 'active' AND :me IN (debtor_id, creditor_id)
+         UNION ALL
+         SELECT id, 'payment', payer_id = :me, IIF(payer_id = :me, payee_id, payer_id), amount, note, COALESCE(responded_at, created_at)
+           FROM payments WHERE status = 'confirmed' AND :me IN (payer_id, payee_id)
+         UNION ALL
+         SELECT id, 'forgiveness', creditor_id = :me, IIF(creditor_id = :me, debtor_id, creditor_id), amount, NULL, created_at
+           FROM forgiveness WHERE :me IN (debtor_id, creditor_id)
+       ) a JOIN users u ON u.id = a.other_id ORDER BY a.at DESC LIMIT :limit`,
+    )
+    .all({ me, limit }) as unknown as Activity[];
+}
+
+/** Uang yang benar-benar berpindah sejak tanggal tertentu. */
+export function paidSince(me: number, since: string) {
+  const row = db()
+    .prepare(
+      `SELECT COALESCE(SUM(IIF(payer_id = :me, amount, 0)), 0) AS sent, COALESCE(SUM(IIF(payee_id = :me, amount, 0)), 0) AS received
+       FROM payments WHERE status = 'confirmed' AND COALESCE(responded_at, created_at) >= :since AND :me IN (payer_id, payee_id)`,
+    )
+    .get({ me, since });
+  return { sent: Number(row?.sent), received: Number(row?.received) };
+}
