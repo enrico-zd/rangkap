@@ -7,6 +7,3 @@ export const tanggal = (iso: string) =>
 
 export const waktu = (iso: string) =>
   new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: TZ });
-
-/** Tanggal hari ini di WIB, format YYYY-MM-DD. */
-export const today = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });

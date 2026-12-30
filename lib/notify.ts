@@ -6,7 +6,7 @@ import * as webpush from "web-push";
 import { DATA_DIR, db, now } from "./db";
 import { waktu } from "./format";
 
-export type NotificationItem = { id: number; debtId: string; text: string; when: string; unread: boolean };
+export type NotificationItem = { id: number; url: string; text: string; when: string; unread: boolean };
 
 type Keys = { publicKey: string; privateKey: string };
 const store = globalThis as unknown as { rangkapVapid?: Keys };
@@ -41,7 +41,7 @@ export function validPushEndpoint(value: string) {
   }
 }
 
-async function sendPush(userId: number, debtId: string, text: string) {
+async function sendPush(userId: number, url: string, text: string) {
   const subs = db()
     .prepare(
       `SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
@@ -49,7 +49,7 @@ async function sendPush(userId: number, debtId: string, text: string) {
        WHERE s.user_id = ? AND s.expires_at > ?`,
     )
     .all(userId, now()) as unknown as { endpoint: string; p256dh: string; auth: string }[];
-  const payload = JSON.stringify({ title: "Rangkap", body: text, url: `/hutang/${debtId}` });
+  const payload = JSON.stringify({ title: "Rangkap", body: text, url });
 
   await Promise.all(
     subs.map(async (s) => {
@@ -71,16 +71,16 @@ async function sendPush(userId: number, debtId: string, text: string) {
 }
 
 /** Simpan ke lonceng, lalu kirim push setelah respons selesai supaya user tidak ikut menunggu. */
-export function notify(userId: number, debtId: string, text: string) {
+export function notify(userId: number, url: string, text: string) {
   db()
-    .prepare("INSERT INTO notifications (user_id, debt_id, text, created_at) VALUES (?, ?, ?, ?)")
-    .run(userId, debtId, text, now());
-  after(() => sendPush(userId, debtId, text));
+    .prepare("INSERT INTO notifications (user_id, url, text, created_at) VALUES (?, ?, ?, ?)")
+    .run(userId, url, text, now());
+  after(() => sendPush(userId, url, text));
 }
 
 export function listNotifications(userId: number): { items: NotificationItem[]; unread: number } {
   const rows = db()
-    .prepare("SELECT id, debt_id, text, created_at, read_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 30")
+    .prepare("SELECT id, url, text, created_at, read_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 30")
     .all(userId);
   const count = db()
     .prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL")
@@ -89,7 +89,7 @@ export function listNotifications(userId: number): { items: NotificationItem[]; 
     unread: Number(count?.n ?? 0),
     items: rows.map((r) => ({
       id: Number(r.id),
-      debtId: String(r.debt_id),
+      url: String(r.url),
       text: String(r.text),
       when: waktu(String(r.created_at)),
       unread: r.read_at === null,

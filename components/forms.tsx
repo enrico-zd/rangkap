@@ -14,7 +14,7 @@ import {
   cancelDebt,
   changePassword,
   createDebt,
-  forgiveDebt,
+  forgiveBalance,
   login,
   register,
   respondDebt,
@@ -247,7 +247,7 @@ export function PasswordForm({ username }: { username: string }) {
 
 /* ---------- Hutang ---------- */
 
-export function DebtForm({ people }: { people: string[] }) {
+export function DebtForm({ people, other }: { people: string[]; other?: string }) {
   const [role, setRole] = useState<"debtor" | "creditor">("creditor");
   const listId = useId();
   return (
@@ -287,6 +287,7 @@ export function DebtForm({ people }: { people: string[] }) {
                   id={id}
                   name="other"
                   list={listId}
+                  defaultValue={other}
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -306,7 +307,6 @@ export function DebtForm({ people }: { people: string[] }) {
               <input id={id} name="note" maxLength={200} placeholder="Contoh: patungan sewa villa" required />
             )}
           </Field>
-          <Field label="Jatuh tempo (boleh kosong)">{(id) => <input id={id} name="due_date" type="date" />}</Field>
           <button className="btn" disabled={pending}>
             {pending ? "Mengirim…" : "Kirim untuk disetujui"}
           </button>
@@ -381,21 +381,22 @@ export function CancelForm({ id }: { id: string }) {
 }
 
 /** Dua langkah, karena tidak bisa dibatalkan. */
-export function ForgiveForm({ id, amount, name }: { id: string; amount: string; name: string }) {
+export function ForgiveForm({ other, amount, label }: { other: string; amount: number; label: string }) {
   const [sure, setSure] = useState(false);
   return (
-    <ActionForm action={forgiveDebt} className="answer">
+    <ActionForm action={forgiveBalance} className="answer">
       {(pending) => (
         <>
-          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="other" value={other} />
+          <input type="hidden" name="amount" value={amount} />
           {sure ? (
             <>
               <p>
-                {name} tidak perlu membayar {amount} lagi. Ini tidak bisa dibatalkan.
+                {other} tidak perlu membayar {label} lagi. Ini tidak bisa dibatalkan.
               </p>
               <div className="row">
                 <button key="yes" className="btn btn-danger" disabled={pending}>
-                  {pending ? "Menyimpan…" : `Ya, hapuskan ${amount}`}
+                  {pending ? "Menyimpan…" : `Ya, hapuskan ${label}`}
                 </button>
                 <button type="button" className="btn btn-plain" onClick={() => setSure(false)}>
                   Tidak jadi
@@ -413,14 +414,14 @@ export function ForgiveForm({ id, amount, name }: { id: string; amount: string; 
   );
 }
 
-export function PaymentForm({ id, left }: { id: string; left: number }) {
+export function PaymentForm({ other, left }: { other: string; left: number }) {
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
   return (
     <ActionForm action={submitPayment}>
       {(pending) => (
         <>
-          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="other" value={other} />
           <Field label="Jumlah yang dibayar" hint="Boleh dicicil. Ubah angkanya kalau belum lunas semua.">
             {(fid) => <RupiahInput id={fid} initial={left} />}
           </Field>

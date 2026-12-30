@@ -17,7 +17,7 @@ import {
   verifyPassword,
 } from "./auth";
 import { db, now, PROOF_DIR, transaction } from "./db";
-import { getDebt, getPayment, isSettled, remaining } from "./debts";
+import { getDebt, getPayment, getPerson } from "./ledger";
 import { rupiah } from "./format";
 import { getMethod, listMethods, MAX_METHODS, QRIS_DIR } from "./methods";
 import { notify, validPushEndpoint } from "./notify";
@@ -112,13 +112,21 @@ export async function changePassword(_: FormState, fd: FormData): Promise<FormSt
 
 /* ---------- Hutang ---------- */
 
+/** Kalimat saldo terbaru, dilihat dari sisi penerima notifikasi. */
+function balanceText(viewer: number, other: { id: number; username: string }) {
+  const balance = getPerson(viewer, other.id)?.balance ?? 0;
+  if (balance === 0) return "Sekarang kalian lunas.";
+  return balance < 0
+    ? `Saldo sekarang: kamu berutang ${rupiah(-balance)}.`
+    : `Saldo sekarang: ${other.username} berutang ${rupiah(balance)} ke kamu.`;
+}
+
 export async function createDebt(_: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
   const role = text(fd, "role");
   const otherName = usernameOf(fd, "other");
   const amount = amountOf(fd);
   const note = text(fd, "note");
-  const due = text(fd, "due_date");
 
   if (role !== "debtor" && role !== "creditor") return { error: "Pilih dulu siapa yang berutang." };
   if (!otherName) return { error: "Isi username orangnya." };
@@ -129,15 +137,13 @@ export async function createDebt(_: FormState, fd: FormData): Promise<FormState>
   if (problem) return { error: problem };
   if (!note) return { error: "Tulis hutang ini untuk apa." };
   if (note.length > 200) return { error: "Keterangan maksimal 200 karakter." };
-  if (due && (!/^\d{4}-\d{2}-\d{2}$/.test(due) || Number.isNaN(Date.parse(due))))
-    return { error: "Tanggal jatuh tempo tidak valid." };
 
   const id = newId();
   const otherId = Number(other.id);
   db()
     .prepare(
-      `INSERT INTO debts (id, debtor_id, creditor_id, created_by, amount, note, due_date, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO debts (id, debtor_id, creditor_id, created_by, amount, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -146,17 +152,16 @@ export async function createDebt(_: FormState, fd: FormData): Promise<FormState>
       user.id,
       amount,
       note,
-      due || null,
       now(),
     );
   notify(
     otherId,
-    id,
+    `/orang/${user.username}`,
     role === "creditor"
       ? `${user.username} mencatat kamu berutang ${rupiah(amount)} untuk ${note}. Periksa dan jawab.`
       : `${user.username} mencatat dia berutang ${rupiah(amount)} ke kamu untuk ${note}. Periksa dan jawab.`,
   );
-  redirect(`/hutang/${id}`);
+  redirect(`/orang/${otherName}`);
 }
 
 /** Disetujui atau ditolak oleh pihak yang TIDAK membuat catatan. */
@@ -174,9 +179,9 @@ export async function respondDebt(_: FormState, fd: FormData): Promise<FormState
   if (res.changes)
     notify(
       debt.created_by,
-      debt.id,
+      `/orang/${user.username}`,
       approve
-        ? `${user.username} menyetujui hutang ${rupiah(debt.amount)} untuk ${debt.note}.`
+        ? `${user.username} menyetujui hutang ${rupiah(debt.amount)} untuk ${debt.note}. ${balanceText(debt.created_by, user)}`
         : `${user.username} menolak hutang ${rupiah(debt.amount)} untuk ${debt.note}: ${reason}`,
     );
   revalidatePath("/", "layout");
@@ -194,7 +199,7 @@ export async function cancelDebt(_: FormState, fd: FormData): Promise<FormState>
   if (res.changes && debt)
     notify(
       debt.debtor_id === user.id ? debt.creditor_id : debt.debtor_id,
-      debt.id,
+      `/orang/${user.username}`,
       `${user.username} membatalkan catatan hutang ${rupiah(debt.amount)} untuk ${debt.note}.`,
     );
   revalidatePath("/", "layout");
@@ -227,13 +232,12 @@ async function readImage(
 
 export async function submitPayment(_: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  const debtId = text(fd, "id");
   const amount = amountOf(fd);
   const note = text(fd, "note").slice(0, 200);
   const proof = fd.get("proof");
 
-  const debt = getDebt(debtId, user.id);
-  if (!debt || debt.debtor_id !== user.id) return { error: "Hanya yang berutang yang bisa mengirim pembayaran." };
+  const other = getPerson(user.id, usernameOf(fd, "other"));
+  if (!other || other.balance >= 0) return { error: "Kamu tidak punya hutang yang perlu dibayar ke orang ini." };
   const problem = amountProblem(amount);
   if (problem) return { error: problem };
   const image = await readImage(proof, "Lampirkan screenshot bukti pembayaran.");
@@ -246,19 +250,18 @@ export async function submitPayment(_: FormState, fd: FormData): Promise<FormSta
 
   let error: string | undefined;
   try {
-    // Sisa dihitung ulang di dalam transaksi supaya dua kiriman bersamaan tidak melebihi hutang.
+    // Sisa dihitung ulang di dalam transaksi supaya dua kiriman bersamaan tidak melebihi saldo.
     error = transaction((conn) => {
-      const fresh = getDebt(debtId, user.id);
-      if (!fresh || fresh.status !== "active") return "Hutang ini belum disetujui atau sudah ditutup.";
-      const left = remaining(fresh) - fresh.waiting;
+      const fresh = getPerson(user.id, other.id)!;
+      const left = -fresh.balance - fresh.waitingOut;
       if (left <= 0) return "Tidak ada sisa yang perlu dibayar.";
       if (amount > left) return `Jumlahnya melebihi sisa hutang, ${rupiah(left)}.`;
       conn
         .prepare(
-          `INSERT INTO payments (id, debt_id, amount, note, proof_file, proof_mime, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO payments (id, payer_id, payee_id, amount, note, proof_file, proof_mime, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(id, debtId, amount, note || null, file, image.mime, now());
+        .run(id, user.id, other.id, amount, note || null, file, image.mime, now());
     });
   } catch (e) {
     await fs.rm(target, { force: true });
@@ -268,17 +271,16 @@ export async function submitPayment(_: FormState, fd: FormData): Promise<FormSta
     await fs.rm(target, { force: true });
     return { error };
   }
-  notify(debt.creditor_id, debtId, `${user.username} mengirim bukti pembayaran ${rupiah(amount)} untuk ${debt.note}. Periksa uangnya.`);
+  notify(other.id, `/orang/${user.username}`, `${user.username} mengirim bukti pembayaran ${rupiah(amount)}. Periksa uangnya, lalu konfirmasi.`);
   revalidatePath("/", "layout");
   return {};
 }
 
 export async function respondPayment(_: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  const payment = getPayment(text(fd, "id"));
-  const debt = payment && getDebt(payment.debt_id, user.id);
-  if (!payment || !debt || debt.creditor_id !== user.id)
-    return { error: "Hanya yang meminjamkan yang bisa mengonfirmasi pembayaran." };
+  const payment = getPayment(text(fd, "id"), user.id);
+  if (!payment || payment.payee_id !== user.id)
+    return { error: "Hanya penerima uang yang bisa mengonfirmasi pembayaran." };
   const approve = fd.get("answer") === "approve";
   const reason = text(fd, "reason").slice(0, 200);
   if (!approve && !reason) return { error: "Tulis alasan penolakan supaya dia tahu apa yang salah." };
@@ -287,36 +289,39 @@ export async function respondPayment(_: FormState, fd: FormData): Promise<FormSt
     .prepare("UPDATE payments SET status = ?, reject_reason = ?, responded_at = ? WHERE id = ? AND status = 'pending'")
     .run(approve ? "confirmed" : "rejected", approve ? null : reason, now(), payment.id);
   if (res.changes) {
-    const fresh = getDebt(debt.id, user.id);
-    const base = `${user.username} ${approve ? "mengonfirmasi" : "menolak"} pembayaran ${rupiah(payment.amount)} untuk ${debt.note}`;
+    const base = `${user.username} ${approve ? "mengonfirmasi" : "menolak"} pembayaranmu ${rupiah(payment.amount)}`;
     notify(
-      debt.debtor_id,
-      debt.id,
-      !approve ? `${base}: ${reason}` : fresh && isSettled(fresh) ? `${base}. Hutang ini lunas.` : `${base}.`,
+      payment.payer_id,
+      `/orang/${user.username}`,
+      approve ? `${base}. ${balanceText(payment.payer_id, user)}` : `${base}: ${reason}`,
     );
   }
   revalidatePath("/", "layout");
   return res.changes ? {} : { error: "Pembayaran ini sudah dijawab." };
 }
 
-/** Yang meminjamkan merelakan seluruh sisa. Dicatat terpisah dari pembayaran. */
-export async function forgiveDebt(_: FormState, fd: FormData): Promise<FormState> {
+/** Yang meminjamkan merelakan seluruh saldo. Dicatat terpisah dari pembayaran. */
+export async function forgiveBalance(_: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
-  const id = text(fd, "id");
-  const result = transaction((conn): FormState & { forgiven?: number } => {
-    const debt = getDebt(id, user.id);
-    if (!debt || debt.creditor_id !== user.id)
-      return { error: "Hanya yang meminjamkan yang bisa menghapuskan sisa hutang." };
-    if (debt.status !== "active" || isSettled(debt)) return { error: "Tidak ada sisa yang bisa dihapuskan." };
-    if (debt.waiting > 0) return { error: "Jawab dulu bukti pembayaran yang masih menunggu." };
-    const left = remaining(debt);
-    conn.prepare("UPDATE debts SET forgiven_amount = ?, forgiven_at = ? WHERE id = ?").run(left, now(), id);
-    return { forgiven: left };
+  const name = usernameOf(fd, "other");
+  const seen = Number(text(fd, "amount"));
+  const result = transaction((conn): FormState & { debtor?: number } => {
+    const other = getPerson(user.id, name);
+    if (!other || other.balance <= 0) return { error: "Tidak ada saldo yang bisa dihapuskan." };
+    if (other.waitingIn > 0) return { error: "Jawab dulu bukti pembayaran yang masih menunggu." };
+    // Saldo bisa berubah sejak halaman dibuka. Yang dihapuskan harus sama dengan yang dilihat user.
+    if (other.balance !== seen) return { error: `Saldonya baru berubah menjadi ${rupiah(other.balance)}. Periksa lagi dulu.` };
+    conn
+      .prepare("INSERT INTO forgiveness (id, debtor_id, creditor_id, amount, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(newId(), other.id, user.id, other.balance, now());
+    return { debtor: other.id };
   });
-  if (result.forgiven) {
-    const debt = getDebt(id, user.id)!;
-    notify(debt.debtor_id, id, `${user.username} menghapuskan sisa hutangmu ${rupiah(result.forgiven)} untuk ${debt.note}. Hutang ini lunas.`);
-  }
+  if (result.debtor)
+    notify(
+      result.debtor,
+      `/orang/${user.username}`,
+      `${user.username} menghapuskan sisa hutangmu ${rupiah(seen)}. Sekarang kalian lunas.`,
+    );
   revalidatePath("/", "layout");
   return { error: result.error };
 }

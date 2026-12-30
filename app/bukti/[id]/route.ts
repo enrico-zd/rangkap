@@ -2,14 +2,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { currentUser } from "@/lib/auth";
 import { PROOF_DIR } from "@/lib/db";
-import { getDebt, getPayment } from "@/lib/debts";
+import { getPayment } from "@/lib/ledger";
 
-/** Bukti hanya bisa dibuka oleh dua pihak di hutang tersebut. */
+/** Bukti hanya bisa dibuka oleh pengirim dan penerima pembayaran. */
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await currentUser();
-  const payment = user && getPayment((await params).id);
-  if (!user || !payment || !getDebt(payment.debt_id, user.id))
-    return new Response("Tidak ditemukan", { status: 404 });
+  const payment = user && getPayment((await params).id, user.id);
+  if (!payment) return new Response("Tidak ditemukan", { status: 404 });
 
   try {
     const file = await fs.readFile(path.join(PROOF_DIR, payment.proof_file));

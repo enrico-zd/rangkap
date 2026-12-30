@@ -1,4 +1,5 @@
-import "@fontsource-variable/archivo/wdth.css";
+import "@fontsource-variable/lexend";
+import "@fontsource/lexend-mega/800.css";
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Rangkap" },
 };
 
-export const viewport: Viewport = { themeColor: "#edf1f7" };
+export const viewport: Viewport = { themeColor: "#8ecbff" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
